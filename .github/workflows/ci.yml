@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -24,7 +24,7 @@ jobs:
       # strategy and the chase verification, so this catches broken GPU code paths.
       - name: Smoke test on WARP
         run: target\release\d3d12-hostmem-bench.exe --warp --size-mib 16 --frames 2 --warmup 1 --dirty 0,0.5 --chase-threads 256 --chase-steps 64 --out smoke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: smoke-results
           path: smoke/
