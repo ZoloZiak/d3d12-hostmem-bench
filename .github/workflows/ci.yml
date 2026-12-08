@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --release --locked -- -D warnings
+      - name: Build
+        run: cargo build --release --locked
+      # GitHub runners have no GPU; WARP (the software rasterizer) still runs every
+      # strategy and the chase verification, so this catches broken GPU code paths.
+      - name: Smoke test on WARP
+        run: target\release\d3d12-hostmem-bench.exe --warp --size-mib 16 --frames 2 --warmup 1 --dirty 0,0.5 --chase-threads 256 --chase-steps 64 --out smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smoke-results
+          path: smoke/

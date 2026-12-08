@@ -1,0 +1,42 @@
+name: Benchmark result
+description: Share a run from your GPU
+title: "Result: <GPU name>"
+labels: [result]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for running the benchmark. Close games and browsers first, run it with default options, and paste the whole `.md` file from the `results` folder below.
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver version
+      placeholder: "RTX 4070, driver 591.44"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: CPU, RAM, PCIe link, Resizable BAR on or off
+      placeholder: "Ryzen 7 7800X3D, 32 GB DDR5, PCIe 4.0 x16, ReBAR on"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Benchmark version and options
+      placeholder: "v0.1.0, default options"
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Contents of results/<adapter>_<time>.md
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything unusual
+      description: Errors, crashes, a laptop on battery, other load during the run.
