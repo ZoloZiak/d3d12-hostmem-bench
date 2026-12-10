@@ -121,27 +121,34 @@ What this machine shows:
 
 ## Discrete GPU: AMD Radeon RX 7900 XTX (24 GiB, ReBAR on)
 
-Full run, contributed by a friend: [`data/amd-radeon-rx-7900-xtx`](data/amd-radeon-rx-7900-xtx). 256 MiB block, medians of 20 frames, GPU reads the whole block every frame:
+Full run, contributed by a friend: [`data/amd-radeon-rx-7900-xtx`](data/amd-radeon-rx-7900-xtx). 256 MiB block, medians of 20 frames, GPU reads the whole block every frame. The first attempt ran with the link stuck at PCIe 1.1 (GPU-Z: `x16 4.0 @ x16 1.1`, 3.4 GB/s host reads) and is kept in [`pcie-1.1-throttled`](data/amd-radeon-rx-7900-xtx/pcie-1.1-throttled) as a warning, not as a result. The run below was repeated with the link up: host reads of 25 GB/s match PCIe 4.0 x16 (the link state itself is not recorded in the file yet).
 
 | strategy | dirty | CPU sync ms | GPU copy ms | seq GB/s | chase M loads/s | lat ns | frame ms |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| full_copy | 10% | 18.73 | 0 | 3.4 | 24.0 | 3592 | 187.2 |
-| mirror_ram | 10% | 3.50 | 0 | 3.4 | 24.1 | 3589 | 172.1 |
-| vram_copy | 10% | 3.01 | 8.24 | 921.2 | 7916 | 295 | 12.4 |
-| rebar | 10% | 10.63 | 0 | 910.9 | 6844 | 437 | 11.8 |
-| inplace | 10% | 0 | 0 | 3.4 | 24.0 | 3630 | 168.4 |
-| vram_copy | 100% | 21.85 | 80.44 | 887.7 | 8073 | 282 | 103.8 |
-| rebar | 100% | 97.84 | 0 | 904.6 | 6074 | 452 | 99.5 |
-| inplace | 100% | 0 | 0 | 3.4 | 24.1 | 3595 | 168.1 |
+| full_copy | 10% | 17.38 | 0 | 25.4 | 188 | 994 | 40.4 |
+| mirror_ram | 10% | 3.34 | 0 | 25.0 | 189 | 978 | 25.9 |
+| vram_copy | 10% | 2.82 | 1.07 | 924.6 | 7821 | 315 | 4.9 |
+| rebar | 10% | 3.81 | 0 | 916.7 | 7180 | 400 | 4.8 |
+| inplace | 10% | 0 | 0 | 25.5 | 186 | 1096 | 22.5 |
+| mirror_ram | 50% | 13.20 | 0 | 25.4 | 186 | 992 | 35.9 |
+| vram_copy | 50% | 10.54 | 5.39 | 897.2 | 6886 | 424 | 17.3 |
+| rebar | 50% | 15.02 | 0 | 911.1 | 6825 | 441 | 16.2 |
+| inplace | 50% | 0 | 0 | 25.5 | 189 | 1139 | 22.2 |
+| mirror_ram | 100% | 19.99 | 0 | 25.5 | 188 | 988 | 43.1 |
+| vram_copy | 100% | 19.88 | 10.60 | 904.9 | 7576 | 352 | 32.2 |
+| rebar | 100% | 29.80 | 0 | 905.7 | 6349 | 444 | 31.3 |
+| inplace | 100% | 0 | 0 | 25.1 | 186 | 1154 | 22.7 |
 
 What this machine shows:
 
-1. **On this run (link at PCIe 1.1, see caveat) data placement dominates and the sync cost is secondary.** Whatever the GPU reads from system RAM (`full_copy`, `mirror_ram`, `inplace`) is read at 3.4 GB/s; from VRAM (`vram_copy`, `rebar`) at about 900 GB/s. That is roughly 270x for sequential reads, 330x for dependent chases and 13x for latency (about 3.6 µs against 0.28 µs per dependent load).
-2. So zero-copy `inplace` is the slowest option whenever the GPU reads the data heavily, even though its CPU sync is zero: 168 ms per frame at every dirty share, against 1.6 ms (nothing dirty) to 104 ms (everything dirty) for `vram_copy`. Mirroring in system RAM (`mirror_ram`) does not help either, because the mirror is read over PCIe as well.
-3. `rebar` and `vram_copy` are close. `rebar` wins when little is dirty (1.4 against 1.6 ms with nothing dirty), but the CPU writes into VRAM at only about 2.6 GB/s, so its sync cost grows steeply. Memory that was written through the BAR also read slower afterwards: 437-452 ns per dependent load against 282-295 ns for a plain VRAM buffer.
-4. The probes pass the same as on the Intel machine: all four memory kinds open as heaps, are coherent both ways, and `VirtualProtect` / `MEM_DECOMMIT` fail under an open heap.
+1. **GPU reads from system RAM are about 36x slower in sequential bandwidth, 43x in dependent chases and 3.5-4x in latency than reads from VRAM** (25 GB/s against about 900 GB/s; about 1.0-1.3 µs against 0.28 µs per dependent load). On a discrete card the placement of the data matters, unlike on UMA.
+2. **`inplace` is flat at about 22.5 ms per frame whatever the dirty share**, because the whole cost is the GPU reading 256 MiB over PCIe (about 10.7 ms sequential plus 11.3 ms chasing). It never pays a sync. `vram_copy` and `rebar` cost 1.3 ms with nothing dirty and grow with the dirty share: 4.8-4.9 ms at 10%, 16-17 ms at 50%, 31-32 ms at 100%. With this read-everything workload they beat `inplace` up to roughly two thirds dirty, and lose beyond that.
+3. So whether zero-copy pays depends on how much the GPU reads of each frame's data against how much the CPU writes. This run reads the whole block every frame, the worst case for reading over PCIe. With a smaller `--read-fraction` the `inplace` cost shrinks in proportion; that was not measured here.
+4. `mirror_ram` is never better than `inplace` on this card: it reads from system RAM as well and adds the sync on top (26 to 43 ms against 22.5 ms).
+5. `rebar` and `vram_copy` are close; `rebar` is slightly ahead at 10-100% dirty (4.8 against 4.9 ms, 31.3 against 32.2 ms) because it skips the GPU copy, but its CPU writes into VRAM are slow at large volumes (29.8 ms for 256 MiB, about 8.6 GB/s). Dependent reads of recently written memory are slower than clean VRAM for both (about 315-450 ns against 281 ns).
+6. The probes pass the same as on the Intel machine: all four memory kinds open as heaps, are coherent both ways, and `VirtualProtect` / `MEM_DECOMMIT` fail under an open heap.
 
-**Caveat that changes how to read all of this:** GPU-Z on this machine showed the link as `PCIe x16 4.0 @ x16 1.1`, i.e. the card supports PCIe 4.0 but the link was at 1.1 speed (about 4 GB/s theoretical). The measured 3.4 GB/s for GPU reads of host memory, and about 3.2 GB/s for the GPU copy engine (256 MiB in 80 ms), match that link, so **this run measured the throttled link, not the architecture.** Treat the host-memory numbers as a lower bound and the 270x / 330x ratios as inflated; at PCIe 4.0 x16 (about 25 GB/s) the gap to VRAM would be several times smaller. What still holds: all probe results, the relative order of the VRAM strategies, and the fact that CPU writes through the BAR are slow. A rerun with the link at full speed is needed (see below). The test also reads the whole block each frame; `--read-fraction` models partial reads, which this run did not use.
+One run on one machine, with a frame loop in which the CPU writes and the GPU reads one after the other. Overlap of the two, which real engines rely on, is not modelled.
 
 ## Share your results
 
