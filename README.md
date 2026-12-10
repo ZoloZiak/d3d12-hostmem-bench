@@ -119,7 +119,29 @@ What this machine shows:
 4. Opening CPU memory as a heap works for all four kinds, including pagefile-backed section views and views mapped into placeholders, for the whole range and for part of it, and the data is coherent both ways.
 5. **While a heap is open over the pages, `VirtualProtect` and `VirtualFree(MEM_DECOMMIT)` on them fail** with `ERROR_INVALID_PARAMETER`. Dirty tracking with read-only guard pages, and decommitting, cannot be used on memory that is placed in place; write watching keeps working. After the heap is released, the memory can be freed or unmapped normally.
 
-The open question this machine cannot answer is the one that matters on a discrete GPU: how much slower `inplace` and `mirror_ram` reads over PCIe are than `vram_copy`/`rebar` reads from VRAM, especially for the dependent `chase` and `lat` patterns, and whether that loss is bigger or smaller than the sync cost it saves. Whether the probe results above hold on NVIDIA and AMD drivers is just as open.
+## Discrete GPU: AMD Radeon RX 7900 XTX (24 GiB, ReBAR on)
+
+Full run, contributed by a friend: [`data/amd-radeon-rx-7900-xtx`](data/amd-radeon-rx-7900-xtx). 256 MiB block, medians of 20 frames, GPU reads the whole block every frame:
+
+| strategy | dirty | CPU sync ms | GPU copy ms | seq GB/s | chase M loads/s | lat ns | frame ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| full_copy | 10% | 18.73 | 0 | 3.4 | 24.0 | 3592 | 187.2 |
+| mirror_ram | 10% | 3.50 | 0 | 3.4 | 24.1 | 3589 | 172.1 |
+| vram_copy | 10% | 3.01 | 8.24 | 921.2 | 7916 | 295 | 12.4 |
+| rebar | 10% | 10.63 | 0 | 910.9 | 6844 | 437 | 11.8 |
+| inplace | 10% | 0 | 0 | 3.4 | 24.0 | 3630 | 168.4 |
+| vram_copy | 100% | 21.85 | 80.44 | 887.7 | 8073 | 282 | 103.8 |
+| rebar | 100% | 97.84 | 0 | 904.6 | 6074 | 452 | 99.5 |
+| inplace | 100% | 0 | 0 | 3.4 | 24.1 | 3595 | 168.1 |
+
+What this machine shows:
+
+1. **Here the data placement is everything, the sync cost is secondary.** Whatever the GPU reads from system RAM (`full_copy`, `mirror_ram`, `inplace`) is read at 3.4 GB/s; from VRAM (`vram_copy`, `rebar`) at about 900 GB/s. That is roughly 270x for sequential reads, 330x for dependent chases and 13x for latency (about 3.6 µs against 0.28 µs per dependent load).
+2. So zero-copy `inplace` is the slowest option whenever the GPU reads the data heavily, even though its CPU sync is zero: 168 ms per frame at every dirty share, against 1.6 ms (nothing dirty) to 104 ms (everything dirty) for `vram_copy`. Mirroring in system RAM (`mirror_ram`) does not help either, because the mirror is read over PCIe as well.
+3. `rebar` and `vram_copy` are close. `rebar` wins when little is dirty (1.4 against 1.6 ms with nothing dirty), but the CPU writes into VRAM at only about 2.6 GB/s, so its sync cost grows steeply. Memory that was written through the BAR also read slower afterwards: 437-452 ns per dependent load against 282-295 ns for a plain VRAM buffer.
+4. The probes pass the same as on the Intel machine: all four memory kinds open as heaps, are coherent both ways, and `VirtualProtect` / `MEM_DECOMMIT` fail under an open heap.
+
+Caveats, so nobody over-reads this: it is one run on one machine. The GPU copy engine moves 256 MiB in 80 ms (about 3.2 GB/s) and the shader reads host memory at 3.4 GB/s, which is far below what a PCIe 4.0 x16 link gives, so the slot was probably running at a reduced speed or width (the link state is not recorded yet). The absolute host-memory numbers should therefore be read as a lower bound; the ratios on a full-speed link will be smaller. The test also reads the whole block each frame; an engine that touches only a small part of it per frame pays far less for `inplace`, which `--read-fraction` can model but this run did not. More cards, and the PCIe link speed next to each result, would settle this.
 
 ## Share your results
 
