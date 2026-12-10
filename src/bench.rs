@@ -26,6 +26,7 @@ pub(crate) struct Samples {
 pub(crate) struct Row {
     pub(crate) strat: Strat,
     pub(crate) dirty: f64,
+    pub(crate) read_fraction: f64,
     pub(crate) cpu_write_ms: f64,
     pub(crate) cpu_sync_ms: f64,
     pub(crate) gpu_copy_ms: f64,
@@ -227,6 +228,7 @@ pub(crate) fn summarize(c: &mut Case, cfg: &Cfg, g: &Gpu, dirty: f64, verified: 
     Row {
         strat: c.strat,
         dirty,
+        read_fraction: cfg.read_fraction,
         cpu_write_ms: median(&mut s.cpu_write),
         cpu_sync_ms: median(&mut s.cpu_sync),
         gpu_copy_ms: median(&mut s.gpu_copy),

@@ -1,6 +1,6 @@
 [package]
 name = "d3d12-hostmem-bench"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.80"
 repository = "https://github.com/ZoloZiak/d3d12-hostmem-bench"
@@ -11,6 +11,8 @@ license = "MIT"
 [dependencies.windows]
 version = "=0.62.2"
 features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D_Fxc",
@@ -20,6 +22,7 @@ features = [
     "Win32_Security",
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ]
 

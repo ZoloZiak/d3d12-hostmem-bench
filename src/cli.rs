@@ -35,6 +35,7 @@ impl Strat {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Cfg {
     pub(crate) size_mib: usize,
     pub(crate) frames: usize,
@@ -46,7 +47,9 @@ pub(crate) struct Cfg {
     pub(crate) chase_threads: u32,
     pub(crate) chase_steps: u32,
     pub(crate) lat_steps: u32,
+    /// What the current pass reads; `read_fractions` is the list the whole run goes through.
     pub(crate) read_fraction: f64,
+    pub(crate) read_fractions: Vec<f64>,
     pub(crate) out_dir: String,
 }
 
@@ -64,7 +67,9 @@ pub(crate) fn usage() -> ! {
          --chase-threads N   parallel pointer chains (default 4096)\n\
          --chase-steps N     dependent loads per chain (default 512)\n\
          --lat-steps N       dependent loads of the single-chain latency pass (default 256)\n\
-         --read-fraction F   fraction of the block the seq pass reads, 0.01..1 (default 1)\n\
+         --read-fraction a,b fractions of the block the GPU touches per frame, 0.01..1: the seq pass\n\
+                             reads that share, the chase pass does that share of its steps\n\
+                             (default 1,0.1,0.01)\n\
          --out DIR           where results go (default results)\n\
          --list              list adapters and exit\n\
          --version           print the version and exit"
@@ -91,6 +96,7 @@ pub(crate) fn parse_args() -> (Cfg, bool) {
         chase_steps: 512,
         lat_steps: 256,
         read_fraction: 1.0,
+        read_fractions: vec![1.0, 0.1, 0.01],
         out_dir: "results".into(),
     };
     let mut list = false;
@@ -126,7 +132,19 @@ pub(crate) fn parse_args() -> (Cfg, bool) {
             "--chase-threads" => c.chase_threads = val(&mut i).parse().unwrap_or_else(|_| usage()),
             "--chase-steps" => c.chase_steps = val(&mut i).parse().unwrap_or_else(|_| usage()),
             "--lat-steps" => c.lat_steps = val(&mut i).parse().unwrap_or_else(|_| usage()),
-            "--read-fraction" => c.read_fraction = val(&mut i).parse().unwrap_or_else(|_| usage()),
+            "--read-fraction" | "--read-fractions" => {
+                c.read_fractions = val(&mut i)
+                    .split(',')
+                    .map(|x| {
+                        let f: f64 = x.trim().parse().unwrap_or_else(|_| usage());
+                        if f.is_finite() {
+                            f.clamp(0.01, 1.0)
+                        } else {
+                            1.0
+                        }
+                    })
+                    .collect()
+            }
             "--out" => c.out_dir = val(&mut i),
             "--warp" => c.warp = true,
             "--list" => list = true,
@@ -141,11 +159,11 @@ pub(crate) fn parse_args() -> (Cfg, bool) {
     c.size_mib = c.size_mib.clamp(16, 2048);
     c.frames = c.frames.max(1);
     c.lat_steps = c.lat_steps.max(1);
-    c.read_fraction = if c.read_fraction.is_finite() {
-        c.read_fraction.clamp(0.01, 1.0)
-    } else {
-        1.0
-    };
+    c.read_fractions.dedup();
+    if c.read_fractions.is_empty() {
+        usage();
+    }
+    c.read_fraction = c.read_fractions[0];
     c.chase_threads = (c.chase_threads.max(CHASE_GROUP) / CHASE_GROUP) * CHASE_GROUP;
     (c, list)
 }

@@ -54,7 +54,7 @@ d3d12-hostmem-bench.exe --list
 d3d12-hostmem-bench.exe
 ```
 
-A run with default options takes two to five minutes. Requires Windows 10 (1803 or newer) or Windows 11 and a D3D12 GPU; nothing to install.
+A run with default options takes about three to ten minutes: it first warms the GPU and the PCIe link up for a few seconds, then goes through three read shares (the GPU touches 100%, 10% and 1% of the block per frame) times five dirty shares times the strategies. Requires Windows 10 (1803 or newer) or Windows 11 and a D3D12 GPU; nothing to install.
 
 To build from source instead (Rust with the MSVC toolchain):
 
@@ -71,7 +71,8 @@ Options:
 --warmup N          unmeasured frames per case (default 3)
 --dirty a,b,..      fractions of 64 KiB blocks written per frame (default 0,0.01,0.1,0.5,1)
 --strategies a,b,.. subset of full_copy,mirror_ram,vram_copy,rebar,inplace
---read-fraction F   share of the block the seq pass reads (default 1)
+--read-fraction a,b share of the block the GPU touches per frame: the seq pass reads that share and
+                    the chase pass runs that share of its steps (default 1,0.1,0.01)
 --chase-threads N   parallel pointer chains of the chase pass (default 4096)
 --chase-steps N     dependent loads per chain of the chase pass (default 512)
 --lat-steps N       dependent loads per chain of the lat pass (default 256)
@@ -83,10 +84,11 @@ Options:
 
 All strategies are kept in memory at once: with the default 256 MiB that is about 2.5 GiB of RAM plus up to 512 MiB of VRAM. Use `--size-mib 128` on machines with little memory.
 
-Results are written to `results/<adapter>_<time>.md` (system info, probes and a table) and `.csv`. Close games and browsers while it runs; numbers are medians, the p90 column shows how noisy the run was. The exit code is 0 on success, 1 on an error and 3 when any case failed verification (results are still written).
+Results are written to `results/<adapter>_<time>.md` (system info, probes and a table) and `.csv`. The header names the CPU, RAM, display driver and, on discrete GPUs, the PCIe link as Windows reports it (current and maximum, sampled at the start, after warm-up and after each read share). If the link was seen below the card's maximum, or system memory is read at under 6 GB/s while VRAM is far faster, the file ends its header with a `WARNING:` line: such a run measures the throttled link, not the architecture. Close games and browsers while it runs; numbers are medians, the p90 column shows how noisy the run was. The exit code is 0 on success, 1 on an error and 3 when any case failed verification (results are still written).
 
 ## Reading the table
 
+- **read**: the share of the block the GPU touches per frame (seq bytes and chase steps scale with it). 100% is the worst case for strategies that leave data in system RAM; real workloads read a part.
 - **CPU sync ms**: what the CPU spends per frame making the GPU's copy current (write-watch query plus memcpy). `inplace` is zero by construction.
 - **GPU copy ms**: time the GPU spends on copies before it can read (`vram_copy` only).
 - **seq GB/s**, **chase M loads/s**, **lat ns**: how fast the GPU reads where each strategy put the data. On a discrete GPU this is where VRAM and system RAM differ; on UMA they should match.
@@ -152,7 +154,7 @@ One run on one machine, with a frame loop in which the CPU writes and the GPU re
 
 ## Share your results
 
-Results from NVIDIA and AMD discrete GPUs, desktop and laptop, are what this project needs most. Check that the PCIe link is at full speed while the benchmark runs (GPU-Z, Bus Interface; many cards drop the link to 1.1 at idle and need load to ramp up), then run it with default options and open a [Benchmark result issue](https://github.com/ZoloZiak/d3d12-hostmem-bench/issues/new?template=result.yml) and paste the `.md` file from `results/`. Collected runs go into [`data/`](data), one folder per GPU.
+Results from NVIDIA and AMD discrete GPUs, desktop and laptop, are what this project needs most. Run it once with default options (it warms the link up itself; if the result file still ends its header with a `WARNING:` line about the PCIe link, the card was throttled: check the power plan and the BIOS PCIe speed setting and run it again), then open a [Benchmark result issue](https://github.com/ZoloZiak/d3d12-hostmem-bench/issues/new?template=result.yml) and paste the `.md` file from `results/`. Collected runs go into [`data/`](data), one folder per GPU.
 
 ## Notes and limits
 
